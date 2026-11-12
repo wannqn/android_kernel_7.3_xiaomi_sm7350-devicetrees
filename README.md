@@ -1,170 +1,140 @@
-# redwood on Linux 6.12
+# redwood on Linux 6.18
 
-Work on running Qualcomm's 6.12 kernel platform (CodeLinaro
-`KERNEL.PLATFORM.5.0.r35-02100-kernel.0`) on the Redmi Note 12 Pro 5G /
-POCO X5 Pro 5G (redwood, SM7325).
+Porting the Redmi Note 12 Pro 5G / POCO X5 Pro 5G (redwood, SM7325) from
+Qualcomm's 6.12 kernel platform to Android Common Kernel `android17-6.18`
+(6.18.33).
 
-This repository is Qualcomm's devicetree (`kernel.lnx.6.12.r45-rel`) with
-redwood added on top. It goes in the kernel platform tree as
-`kernel_platform/qcom/opensource/devicetree`.
-
-## Status
-
-The detailed checklist is in [STATUS.md](STATUS.md).
-
-| | |
+| Repository | What it holds |
 |---|---|
-| Kernel boots | yes |
-| First stage modules (91) | load |
-| UFS storage | works |
-| USB | works with the role forced to device |
-| Display | works: panel at 1080x2400 120 Hz with the 6.12 display driver |
-| GPU | works: Adreno 642L powers up with kgsl |
-| Touch | works: Goodix Berlin-D with the mainline goodix_berlin driver |
-| Android | boots to the setup wizard (with the test workarounds below) |
-| Shell over USB | yes, see bringup |
+| [redwood-6.18-kernel](https://github.com/suvojeet-sengupta/redwood-6.18-kernel) | ACK `android17-6.18` + Qualcomm's common delta + soc-repo, redwood fixes |
+| [redwood-6.18-modules](https://github.com/suvojeet-sengupta/redwood-6.18-modules) | vendor trees (display, GPU, audio, securemsm, mm-drivers, camera, video, wlan, data), redwood drivers, bring-up tools |
+| [device_xiaomi_redwood_clo `6.18`](https://github.com/suvojeet-sengupta/device_xiaomi_redwood_clo/tree/6.18) | the Android device tree for 6.18 (`6.18-setup`: manifest and build scripts) |
+| [device_xiaomi_redwood-kernel-6.18](https://github.com/suvojeet-sengupta/device_xiaomi_redwood-kernel-6.18) | the prebuilt kernel, modules, dtb and dtbo for ROM builds |
+| redwood-6.18-devicetrees (this one) | the redwood devicetree, as carried over from 6.12 |
 
-## What redwood needs on top of Yupik IDP
+The 6.12 notes this port started from are in [README-6.12.md](README-6.12.md)
+and [STATUS.md](STATUS.md).
 
-`qcom/redwood-overlay.dtso`:
+## Status tracker
 
-- redwood's msm-id and board-id, so the bootloader picks it
-- the memory map redwood's firmware expects (AOP, ADSP, CDSP and CVP regions
-  differ from Qualcomm's 6.12 map)
-- the PMR735A and the SD card controller disabled
-- a fixed ramoops region at `0xb0000000`
+Last updated 2026-11-12. AOSPA runs on 6.18 on slot b with the real /data
+and KernelSU Next root; the rest is tested in the bring-up USB shell.
 
-## Vendor modules
+Legend: ✅ works · 🟡 loads/probes, not proven end to end · ⛔ broken ·
+⬜ not started
 
-Build Qualcomm's vendor drivers against the lahaina config, not the GKI
-one: copy the kernel's modules_prepare output and put Kleaf's
-`lahaina_perf_config/out_dir/.config`, `include/generated/autoconf.h` and
-`include/config` in it. Against the GKI config, options like
-`CONFIG_QCOM_COMMAND_DB` are off, the soc-repo headers hand out stubs that
-always fail, and things like the GPU's RPMh tables quietly break.
+### Kernel and core
 
-## Display
+| Item | State | Notes |
+|---|---|---|
+| Boot to init | ✅ | GKI built-ins kept, `lahaina_perf` only shapes modules |
+| UFS storage | ✅ | `ufs-qcom` first; needs `IOMMU_IO_PGTABLE_FAST` (without fastmap, apps read stale zeros: SIGILL in odex, dex2oat crashes) |
+| USB gadget (ACM shell) | ✅ | `/dev/ttyACM*` on the PC, `rsh618.py` drives it; the shell reopens ttyGS0 after `loadall` resets USB |
+| Modules | ✅ | `loadall` loads 181 with 0 failures |
+| arm-smmu | ✅ | `pgsize_bitmap` set on the domain; device tree reserved regions work again (`of_iommu_get_resv_regions` fixed for 6.18's `of_match_bus`); TLB flushed on every unmap with `iommu.strict=1` until the deferred path is fixed |
+| Rust | ✅ | rustc 1.88.0, bindgen 0.72.1; ashmem (Rust only on 6.18) and the Rust Binder module; `MODVERSIONS` off |
+| SELinux netlink | 🟡 | `redwood.nlmsg_legacy` falls back to the pre-xperm netlink check when vendor policy lacks `allowxperm` rules |
+| qcom-pdc | ✅ | probe wrapper fixes a CFI type mismatch |
+| Splash console | ✅ | off by default, `redwood_splashcon.enable=1` for bring-up; stops and unmaps when `msm_drm` loads |
+| Logdump | ✅ | `bootlog.ko` writes the kernel log through bios (SELinux can't stop it), `logcap.ko` adds logcat and boot phases |
+| WALT | ✅ | removed, plain EAS |
+| Watchdog | ⬜ | `qcom_wdt_core`/`qcom_soc_wdt` left out during bring-up |
+| CoreSight | ⛔ | `coresight-funnel` resets the SoC; kept out of `loadall` |
+| LPM governor | ⛔ | `qcom_lpm` panics; kept out of `loadall` |
 
-Qualcomm's 6.12 display devicetree has no Yupik, so `qcom/display/` ports
-it from the 5.4 kernel, along with redwood's two M20 panels. The driver is
-`display-drivers` from `display-kernel.lnx.12.13.r1-rel`, which still knows
-SDE 7.2 (Yupik), with
-[patches/display-drivers](patches/display-drivers) applied. Build it
-against the kernel's modules_prepare output:
+### Peripherals
 
-```
-make -C kernel_platform/common O=<modules_prepare out> M=<display-drivers> \
-	ARCH=arm64 LLVM=1 LLVM_IAS=1 DISPLAY_ROOT=<display-drivers> \
-	CONFIG_ARCH_LAHAINA=y CONFIG_ARCH_YUPIK=y CONFIG_DRM_MSM=m \
-	KBUILD_EXTRA_SYMBOLS=<soc-repo module symvers> \
-	SOCINCLUDE="-I<soc-repo>/include -I<soc-repo>/include/uapi" modules
-```
+| Item | State | Notes |
+|---|---|---|
+| Display (msm_drm) | ✅ | AOSPA UI on the M20 panel, 1080x2400 |
+| GPU (kgsl) | ✅ | renders the AOSPA UI |
+| Touch | ✅ | Goodix Berlin-D (mainline driver), usable in AOSPA |
+| Charging | ✅ | status bar shows charging |
+| Modem (MPSS) | ✅ | boots, baseband version shown, registers on the network |
+| ADSP, WPSS | ✅ | boot from `/vendor/firmware_mnt` |
+| CDSP | ⛔ | `cdsp.mdt` not found when it is requested in first stage |
+| Bluetooth | ✅ | works in AOSPA |
+| Wi-Fi (qcacld, icnss2) | 🟡 | firmware boots and reaches mission mode (`FW ready event received`). The WPSS used to crash on the first copy engine access because the WLAN IOVA range started at 0 instead of the 0xa0000000 window (fixed in 453892b); connecting not tested yet |
+| Mobile data (IPA, rmnet) | ✅ | works on both SIMs. datarmnet was built without `CONFIG_IPA3`, so `ipa_register_notifier()` was the failing stub and every `rmnet_data` link failed with -ENOMEM; netmgrd's `RTM_NEWLINK` also needs `redwood.nlmsg_legacy` (or the device tree's xperm rules) |
+| Camera | ✅ | preview works. The HFI queues came from the cached system heap, so the non-coherent ICP never saw its init command (-110); and LRME, which the HAL needs, was not built |
+| Video (msm-vidc) | ✅ | codec sessions open: empty vb2 wait hooks, `V4L2_FL_USES_V4L2_FH` kept, controls wired to the instance |
+| Audio | ✅ | media playback and voice calls on the earpiece and the speaker. Calls were silent: 6.18 dropped `android_vh_snd_pcm_check_no_buffer`, so the voice PCM start failed with -EPIPE |
+| Sensors | ⛔ | sensors registry in persist not read yet |
+| Fingerprint | 🟡 | `goodix_fp` loads |
+| Speakers (aw88261) | 🟡 | both amps answer (chip id 2113) |
+| Haptics | 🟡 | `aw8697-haptic` loads |
+| IR blaster | ✅ | `ir-spi` registers `rc0` |
+| Crypto (qce, qcedev, qcrypto, qrng) | ✅ | load, CE BAM up |
+| qseecom / smcinvoke | ✅ | keymaster and gatekeeper work in AOSPA |
+| `tz_log` | ⛔ | probing it resets the phone (same on 6.12); not bundled |
+| NFC | ⬜ | not built |
 
-`mm-drivers` from the same branch has to sit next to it for its headers,
-and `gendwarfksyms` needs `LD_LIBRARY_PATH` pointing at
-`prebuilts/kernel-build-tools/linux-x86/lib64`.
+### Android
 
-## GPU
+| Item | State | Notes |
+|---|---|---|
+| AOSPA on 6.18 (RAM boot) | ✅ | home screen, adb; first boot on an empty /data takes about 6 minutes |
+| AOSPA on 6.18 with the real /data | ✅ | slot b boots it with `pack-daily618.sh`'s image; KernelSU Next v3.4.2 root with its `kernelsu.ko` rebuilt for this kernel (vermagic, ACK VFS namespace import) |
+| Flashable build from the device tree | 🟡 | [`device_xiaomi_redwood-kernel-6.18`](https://github.com/suvojeet-sengupta/device_xiaomi_redwood-kernel-6.18) prebuilt, device tree `6.18` (default branch) and `6.18-setup` are ready; no ROM built with them yet |
 
-`graphics-kernel` from `gfx-kernel.lnx.16.0.r14-rel` knows the Adreno 642L.
-Its devicetree comes from `graphics-devicetree`
-(`gfx-devicetree-oss.lnx.16.0.r8-rel`), whose `yupik-gpu.dtsi` is in
-`qcom/gpu/` as is. Apply [patches/graphics-kernel](patches/graphics-kernel)
-and build it like the display driver, with `KGSL_PATH` instead of
-`DISPLAY_ROOT` and the `mm-drivers` `hw_fence` and `sync_fence` headers in
-`SOCINCLUDE`. It needs `a660_sqe.fw`, `a660_gmu.bin` and `a660_zap.*` from
-`/vendor/firmware`.
+## Test rules
 
-The 5.4 era `libgsl` gives the size of the whole command list as the
-entry size in `IOCTL_KGSL_GPU_COMMAND` (64 for two 32 byte objects). The
-6.12 driver's `copy_struct_from_user()` takes the second entry for
-trailing garbage and fails with `-EFAULT`, so apps hang in RenderThread
-and ANR. `0002` in [patches/graphics-kernel](patches/graphics-kernel)
-copies like the 5.4 driver did.
+- Slot b runs the daily AOSPA on 6.12. Slot a is the test slot.
+- Prefer `fastboot boot` (RAM boot), so nothing persists. Set slot b
+  active again afterwards.
+- AOSPA test boots run with /data on tmpfs, and `testguard` holds userdata
+  and misc read-only; metadata and persist are mounted `ro,noload`, qmcs
+  `ro`.
+- **Gatekeeper lives in the TEE and both slots share it.** On an empty
+  /data, gatekeeperd sees no `/data/misc/gatekeeper/.coldboot` and wipes
+  every enrolled user once setup completes or a credential is set, and the
+  daily slot then rejects the right PIN. That happened on 2026-11-12 and the
+  daily data could not be recovered. Every Android test boot with a
+  non-daily /data must create `.coldboot` or set `ro.gsid.image_running=1`,
+  and nobody finishes setup or sets a lock in a test boot.
 
-## Touch
+## Crashes found so far
 
-redwood's Goodix Berlin-D works with the mainline `goodix_berlin` driver
-from `kernel_platform/common/drivers/input/touchscreen`. GKI doesn't build
-it, so build `goodix_berlin_core.c` and `goodix_berlin_spi.c` out of tree
-with `obj-m += goodix_berlin_core.o goodix_berlin_spi.o`. The device tree
-is in `qcom/redwood-touch.dtsi`.
+| When | Cause | Fix |
+|---|---|---|
+| Reset during `loadall` | `coresight-funnel` | left out of `modules.all` |
+| Panic | `qcom_lpm` governor | left out of `modules.all` |
+| Reset on module load | `tz_log_dlkm` probe | not bundled |
+| Oops while arm-smmu registers | `of_iommu_get_resv_regions` used a NULL translation | fixed in kernel (453892b) |
+| Stale TLB permission fault | arm-smmu deferred invalidate | TLB flush on unmap (workaround) |
+| CFI panic | `qcom-pdc` probe type | probe wrapper |
+| Oopses at `0xff000000` everywhere | splash console kept drawing into freed splash memory | stop and unmap on `msm_drm` |
+| SIGILL in odex, dex2oat crashes | UFS DMA without Qualcomm's fastmap | `IOMMU_IO_PGTABLE_FAST=y` |
+| zygote restart loop | no `/dev/ashmem` (Rust only on 6.18) | `CONFIG_RUST`, ashmem, Rust Binder |
+| Camera refcount crash | `cam_smmu` double put of a dma-buf | `get_dma_buf` |
+| Silent calls (voice PCM start -EPIPE) | the no-buffer vendor hook is gone in ACK 6.18 | hook restored in the kernel, registered in `lahaina.c` |
+| Camera ICP init -110, black preview | HFI queues in cached memory | uncached system heap in `cam_mem_mgr` |
+| WPSS fatal error after mode request | WLAN IOVAs outside the firmware's window | reserved regions back (453892b) |
+| No `rmnet_data` links (-ENOMEM) | datarmnet built against the `ipa.h` stubs | `CONFIG_IPA3` for datarmnet |
 
-## TrustZone
+## Next
 
-Keymaster, gatekeeper and vold reach TrustZone through `qseecom` and
-`smcinvoke`, which on 6.12 live in `securemsm-kernel`
-(`LA.VENDOR.16.2.8.r1-06100-LAHAINA.0`). Apply
-[patches/securemsm-kernel](patches/securemsm-kernel) and build it like the
-display driver, with `SSG_MODULE_ROOT` and `CONFIG_DISABLE_TEST_MODULES=y`
-plus `CONFIG_QSEECOM=m` (lahaina leaves it off, but redwood's vendor still
-opens `/dev/qseecom`). Its tracepoints include headers through
-`vendor/qcom/opensource/securemsm-kernel` next to `kernel_platform`, so link
-the tree there.
-
-## Android
-
-With the 5.4 vendor ramdisk plus every 6.12 module in it, Android's own
-init loads all modules, mounts system, system_ext, product and vendor and
-gets through most of second stage. Things that matter:
-
-- Pass `clk_ignore_unused pd_ignore_unused`. The bootloader passes
-  `msm_drm.dsi_display0`, so the display driver takes over the splash
-  screen, and without these the clock and power domain sync_state turns
-  the display hardware off underneath it.
-- Without `qseecom`/`smcinvoke` keymaster never comes up and vold waits
-  forever to mount /data (see TrustZone above).
-- Leave `tz_log` out: probing it resets the phone on the spot.
-- redwood's 5.4 vendor allocates TrustZone buffers through ION
-  (`libQSEEComAPI` uses `libion`), and 6.12 has no ION.
-  [bringup/ionshim.c](bringup/ionshim.c) is a `libion` that hands every ION
-  allocation to the matching DMA-BUF heap (the qseecom heap to
-  `qcom,qseecom` and so on). The vendor's `ueventd.rc` only opens up the
-  AOSP heaps, so the `qcom,*` heap nodes also need `0444 system system`, or
-  the allocations quietly land in the system heap and TrustZone turns the
-  listener buffers down with `-EINVAL`. For testing, logsaver bind mounts
-  both over `/vendor` in RAM.
-- With that, keymaster and the listeners work and vold sets up the
-  metadata encryption.
-- redwood's fstab uses hardware wrapped keys, and lahaina has the v1
-  hardware key manager. Qualcomm's lahaina config leaves
-  `CONFIG_QTI_HW_KEY_MANAGER_V1` off, so the ICE driver asks TrustZone to
-  program the key the v2 way and TrustZone answers `-EINVAL`
-  (`qcom_ice_program_wrapped_key: SCM call Error: 0xffffffea`). With
-  [patches/soc-repo](patches/soc-repo) the kernel drives the HWKM itself
-  like 5.4 does, and /data decrypts.
-- While testing, keep /data read-only: logsaver bind mounts
-  [bringup/fstab.test](bringup/fstab.test), the vendor fstab with
-  `ro,norecovery` on /data and without `check` and `formattable`, and
-  reboots to the bootloader if it can't. If init lands in recovery, never
-  format data from there: /data is shared with the working slot.
-
-- The vendor composer needs the DMA pipes. The 6.12 display driver only
-  sets them up when every `dgm` sub-block in `qcom,sde-sspp-dma-blocks` has
-  a `cell-index`; without it there are two planes and SDM fails with
-  `DisplayBase::Init: Display 59 comp manager registration failed!`.
-- The media profiles are picked from the video driver's `sku_version`,
-  which doesn't exist yet on 6.12, so `init.qti.media.sh` chooses
-  `_yupik_v0`, which has no XML, and zygote aborts in `MediaProfiles`.
-  For now logsaver bind mounts [bringup/media.sh](bringup/media.sh), which
-  picks `_yupik_v1`, until the video driver is ported.
-- Booting 6.12 with /data writable left the shared /data unusable for the
-  5.4 system on slot a. Only test that way with nothing to lose on /data.
+1. Retest Wi-Fi and the camera ICP with the reserved regions back.
+2. The Gatekeeper guard prop for test boots; CDSP; sensors.
+3. CDSP firmware and the sensors registry.
+4. Test the daily image on the real /data, then the
+   `device_xiaomi_redwood-kernel-6.18` prebuilt and a setup branch for
+   flashable builds.
+5. Fix CoreSight and the LPM panic properly; proper arm-smmu TLB fix.
 
 ## Building
 
-```
-cd kernel_platform
-python3 build_with_bazel.py -t lahaina perf --skip abl
-```
+On the build server, under `~/r618`, after `. env.sh` (it puts the clang
+and Rust toolchains in `PATH`; without Rust in `PATH`, Kconfig silently
+turns `CONFIG_RUST` off and ashmem and the Rust Binder with it).
 
-The modules Kleaf puts in `out/msm-kernel-lahaina-perf/dist` are not
-stripped. Strip them with `llvm-strip --strip-debug` before packing a vendor
-ramdisk, or the bootloader refuses it.
+Kernel: `$KMAKE Image modules`. Redwood's own drivers:
+`redwood-6.18-modules/bringup/build-redwood618.sh`; vendor modules:
+`build-vendor618.sh` (mm-drivers, display, GPU, securemsm, audio),
+`build-wlan618.sh`, `build-data618.sh`, `build-misc618.sh`.
 
-## Testing
-
-See [bringup](bringup/README.md). Tests go on slot b only, so slot a keeps a
-working system to read the logs from.
+Test images: `repack618.sh` builds the bring-up shell image and the AOSPA
+RAM boot image; `pack-daily618.sh <boot.img> <vendor_boot.img>` builds a
+6.18 boot image for a slot's own system and /data.
 
 Written and maintained by Suvojeet Sengupta.
