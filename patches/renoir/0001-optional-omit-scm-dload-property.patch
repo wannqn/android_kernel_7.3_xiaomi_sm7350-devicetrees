@@ -1,0 +1,10 @@
+--- a/qcom/renoir/shima.dtsi
++++ b/qcom/renoir/shima.dtsi
+@@ -257,7 +257,6 @@
+ &firmware {
+ 	qcom_scm: scm {
+ 		compatible = "qcom,scm";
+-		qcom,dload-mode = <&tcsr 0x13000>;
+ 	};
+ 
+ 	android {

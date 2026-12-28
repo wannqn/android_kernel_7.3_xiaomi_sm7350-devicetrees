@@ -1,0 +1,3 @@
+// SPDX-License-Identifier: GPL-2.0-only
+// Renoir is distinct from Redwood; keep its Shima hardware sources isolated.
+#include "renoir/shima.dts"

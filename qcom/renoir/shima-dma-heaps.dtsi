@@ -1,0 +1,82 @@
+// SPDX-License-Identifier: BSD-3-Clause
+/*
+ * Copyright (c) Qualcomm Technologies, Inc. and/or its subsidiaries.
+ */
+
+#include <dt-bindings/arm/msm/qcom_dma_heap_dt_constants.h>
+
+&soc {
+	qcom,dma-heaps {
+		compatible = "qcom,dma-heaps";
+		depends-on-supply = <&qcom_scm>;
+		qcom,secure-bitstream-heap;
+		qcom,secure-camera-heap;
+		qcom,secure-touch-heap;
+
+		qcom,secure_cdsp {
+			qcom,dma-heap-name = "qcom,secure-cdsp";
+			qcom,dma-heap-type = <HEAP_TYPE_SECURE_CARVEOUT>;
+			memory-region = <&cdsp_secure_heap_mem>;
+			qcom,token = <0x20000000>;
+		};
+
+		qcom,secure_display {
+			qcom,dma-heap-name = "qcom,secure-display";
+			qcom,dma-heap-type = <HEAP_TYPE_SECURE_CMA>;
+			qcom,token = <0x02000000>; /* CP_SEC_DISPLAY */
+			memory-region = <&secure_display_memory>;
+		};
+
+		qcom,qseecom {
+			qcom,dma-heap-name = "qcom,qseecom";
+			qcom,dma-heap-type = <HEAP_TYPE_CMA>;
+			memory-region = <&qseecom_mem>;
+		};
+
+		qcom,qseecom_ta {
+			qcom,dma-heap-name = "qcom,qseecom-ta";
+			qcom,dma-heap-type = <HEAP_TYPE_CMA>;
+			memory-region = <&qseecom_ta_mem>;
+		};
+
+		qcom,audio_ml {
+			qcom,dma-heap-name = "qcom,audio-ml";
+			qcom,dma-heap-type = <HEAP_TYPE_CMA>;
+			memory-region = <&audio_cma_mem>;
+		};
+
+		qcom,user_contig {
+			qcom,dma-heap-name = "qcom,user-contig";
+			qcom,dma-heap-type = <HEAP_TYPE_CMA>;
+			memory-region = <&user_contig_mem>;
+		};
+
+		qcom,qseecom-uncached {
+			qcom,dma-heap-name = "qcom,qseecom-uncached";
+			qcom,dma-heap-type = <HEAP_TYPE_CMA>;
+			qcom,uncached-heap;
+			memory-region = <&qseecom_mem>;
+		};
+
+		qcom,qseecom-ta-uncached {
+			qcom,dma-heap-name = "qcom,qseecom-ta-uncached";
+			qcom,dma-heap-type = <HEAP_TYPE_CMA>;
+			qcom,uncached-heap;
+			memory-region = <&qseecom_ta_mem>;
+		};
+
+		qcom,user-contig-uncached {
+			qcom,dma-heap-name = "qcom,user-contig-uncached";
+			qcom,dma-heap-type = <HEAP_TYPE_CMA>;
+			qcom,uncached-heap;
+			memory-region = <&user_contig_mem>;
+		};
+
+		qcom,audio-ml-uncached {
+			qcom,dma-heap-name = "qcom,audio-ml-uncached";
+			qcom,dma-heap-type = <HEAP_TYPE_CMA>;
+			qcom,uncached-heap;
+			memory-region = <&audio_cma_mem>;
+		};
+	};
+};
