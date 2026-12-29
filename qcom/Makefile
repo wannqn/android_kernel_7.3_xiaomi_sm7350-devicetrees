@@ -1310,8 +1310,8 @@ dtb-y += $(autogvm-dtb-y)
 endif
 endif
 
+endif # CONFIG_ARCH_LAHAINA (Renoir release)
+
 always-y        := $(dtb-y)
 subdir-y        := $(dts-dirs)
 clean-files     := *.dtb *.dtbo
-
-endif # CONFIG_ARCH_LAHAINA (Renoir release)
