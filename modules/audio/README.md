@@ -1,4 +1,7 @@
-# Audio
+# Historical Qualcomm audio interface reference
+
+This describes the original 6.12 diagnostic build, not the Renoir 7.3
+release procedure or runtime status.
 
 `audio-kernel-legacy.lnx.6.12.r1-rel` from
 `platform/vendor/opensource/audio-kernel` still builds the lahaina machine
@@ -13,5 +16,5 @@ The device tree needs `audio-kernel/include/bindings` as
 `dt-bindings/clock/qcom,audio-ext-clk.h` and
 `dt-bindings/sound/{qcom,bolero-clk-rsc.h,audio-codec-port-types.h}`.
 
-Status: all 30 modules load in the bring-up shell with the ADSP running,
-but no sound card registers yet.
+Historical status only: all 30 modules loaded while testing the original
+6.12 bring-up environment; no sound card registered in that experiment.

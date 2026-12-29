@@ -1,9 +1,7 @@
-# Out of tree modules
+# Supplemental reference notes
 
-Built like the display driver, against the lahaina modules_prepare output
-(see the top level README), with `make -C kernel_platform/common O=<out> M=<dir>`.
-
-- `usbrole`: keeps the USB controller in device mode. UCSI on the ADSP
-  reports nothing connected on 6.12, so without it adb never comes up, and
-  once the ADSP runs it drops the role again whenever it looks.
-- `touch`: the mainline Goodix Berlin driver, which GKI does not build.
+The actual Renoir 7.3 vendor modules are built from the separate modules
+repository. No source in this subdirectory is used by the active DT build.
+Legacy board-specific compatibility and WLAN bring-up code has been removed.
+The retained audio notes describe a historical Qualcomm interface and are not
+Renoir configuration or runtime validation.

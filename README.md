@@ -1,116 +1,111 @@
-# redwood devicetrees for Linux 7.3
+# Xiaomi Renoir (SM7350/Shima) device trees for Linux 7.3
 
-The devicetrees for the Redmi Note 12 Pro 5G / POCO X5 Pro 5G (`redwood`,
-SM7325 "yupik") on Linux 7.3. This repository also tracks the status of the
-7.3 port.
+This release supports Renoir only. Its device tree is built from the Shima
+base and Renoir overlay derived from the known 6.12 reference. The upstream
+Qualcomm sources and binding examples remain available, but the Lahaina
+Kbuild/Kleaf target selects only the Renoir DT artifacts.
 
-- `qcom/yupik.dts` builds the SoC base dtb (`yupik.dtb`).
-- `qcom/redwood-overlay.dtso` builds redwood's board overlay (`dtbo.img`).
+The release cleanup changed the board selection, not the DT hardware graph.
+The temporary Android boot tests use a v3 boot image containing the new kernel
+and ramdisk; they retain the installed ROM vendor_boot and DTBO. Therefore
+those tests are not hardware validation of the standalone DT artifacts here.
+No phone access, partition write, vbmeta change or command-line change is part
+of the DT build.
 
-The `redwood-*.dtsi` files describe the board hardware: audio, camera,
-touch, fingerprint, haptics, IR, NFC, Wi-Fi, Bluetooth, IPA, video,
-FastRPC, crypto, thermal and the two M20 panel variants (120, 110, 100, 90
-and 60 Hz).
-
-The 7.3 kernel uses the same devicetrees as 6.18, unchanged. The dtb in
-`vendor_boot` stays as it is, and only `dtbo.img` is rebuilt.
-
-## Repositories
-
-| Repository | Contents |
+| Source | Exact provenance |
 |---|---|
-| [redwood-7.3-kernel](https://github.com/xiaomi-sm7325-devs/redwood-7.3-kernel) | The kernel: ACK `android18-7.3` + `-lts` (7.3.5) with Qualcomm's lahaina/yupik platform |
-| [redwood-7.3-modules](https://github.com/xiaomi-sm7325-devs/redwood-7.3-modules) | Vendor and redwood modules, build scripts |
-| **redwood-7.3-devicetrees** (this one) | dtb, dtbo and the status below |
+| Redwood 7.3 devicetrees (base of this branch) | 09512125a6627967cfba61ac0a37e377c6249671 |
+| ianchb Renoir 6.12 devicetrees | ffb05ce6578bb3e848e698f1660b051aafde5e59 |
+| ianchb SoC + embedded common reference kernel | 2def367fc074042753b206fcd03f5300bc1b29df |
+| Redwood kernel before Renoir driver/binding ports | f9ce0f1bf1279b33824f85ce0f3ed1e955a28144 |
 
-## Building
+Only the 66-file recursive source closure for shima.dts and
+renoir-sm7350-overlay.dtso is imported from the reference (831 kB rounded).
+The board and SoC include each other normally, in qcom/renoir/ to avoid
+shadowing the generic vendor files. Kbuild targets are registered under
+the Renoir reference's CONFIG_ARCH_LAHAINA. The platform kernel needs genuine
+clock/ICC implementations and their six Shima headers, and the secure CMA heap
+type **and allocator** used for the secure display reservation. Changing a
+numeric ID or using Yupik's device tree is not an alternative. Retaining a
+firmware-facing WALT description does not enable a scheduler; configuration
+remains the kernel build's responsibility.
 
-The dtb and dtbo are preprocessed with Clang and compiled with the kernel's
-`dtc`, so build the kernel first. The kernel's `build.sh dtbo` step does
-all of this. To run it by hand:
+## Build and reproduce
 
-```sh
-export R=~/r73    # holds redwood-7.3-kernel, out/ and this repository
-bash $R/redwood-7.3-modules/bringup/build-dt.sh
-python3 mkdtboimg.py create dtbo.img $R/out-dt/redwood-overlay.dtbo
-```
+From the parent workspace containing kernel, modules and devicetrees:
 
-The output is `$R/out-dt/yupik.dtb` and `redwood-overlay.dtbo`.
-`mkdtboimg.py` is AOSP's, from `system/libufdt/utils/src`.
+    bash devicetrees/tools/renoir/build-dt.sh
+    python3 devicetrees/tools/renoir/compare-reference.py out-dt-renoir
+    python3 devicetrees/tools/renoir/source-coverage.py out-dt-renoir --kernel kernel --modules modules
 
-## Status
+The active Lahaina Kbuild emits shima.dtb, renoir-sm7350-overlay.dtbo and
+shima-renoir-sm7350-overlay.dtb; the Kleaf Lahaina mapping lists only the base
+and overlay. The standalone tool below also builds the offline merged DTB.
 
-Last updated 2026-12-20, on 7.3.5 (build 69) with PixelOS 17.2 QPR2.
+The build supports KERNEL, OUT (DT-specific output), CLANG (an executable, not
+a directory), DTC and FDTOVERLAY overrides. It uses the target's built host
+tools if present; otherwise it builds them from the same kernel with host C,
+flex and bison (no second ARM64 kernel build). The compare step can fetch the
+precise missing header blobs in a partial Git clone. It resolves vendor-over-
+common includes and symlinks independently; it does not export the whole kernel.
+If overriding DTC/FDTOVERLAY for the first command, export the same paths for
+the comparison command.
 
-### Kernel and core
+| Verified file | Bytes | SHA-256 |
+|---|---:|---|
+| shima.dtb | 466850 | 38880ff4fae05764d941ba88bf0bb9016ea7b07acaa7ce37468dd54bfb28fd4d |
+| renoir-sm7350-overlay.dtbo | 171609 | 23c17153b65870df041c2e4f061ed9cc24527d9ad3f268a988e069f876f4da0a |
+| renoir-merged.dtb (offline comparison only) | 597705 | 429cfbc01f3e194d6f37b334ddd4a2bca5fec4e3e146513a8f0b29da70a18df5 |
 
-| Item | State | Notes |
-|---|---|---|
-| Boot | Works | 281 modules, all load, no deferred probes |
-| UFS storage | Works | Fast SMMU allocator fixed for 7.x |
-| Rust | Works | ashmem and the Rust Binder |
-| Root | Works | KernelSU-Next v3.4.2 built in, SUSFS v2.4.0 |
-| Scheduler | Works | WALT disabled: EAS, schedutil, CASS, PELT 16 ms half-life |
-| cpuidle | Works | TEO |
-| Stability | Partial | Freezes on early builds. A matching CASS crash is fixed in build 55, longer runs pending |
-| Deep sleep | Not checked | |
-| Vendor driver merge | Partial | 29 core Qualcomm files still carry their 6.18 versions |
+All three matched byte-for-byte against a separate compilation of the
+unmodified 6.12 sources with **their own** 31-entry external header closure.
+345 base / 107 overlay dtc warnings also occur on the unmodified donor (these
+are not a clean dt-schema result). The verifier parses the binaries, verifies
+SoC 450/0x10000, Renoir overlay board 34/0 and Xiaomi 6/0, applies the overlay
+with fdtoverlay, and checks the UFS and display SMMU routes, five K9 panel
+variants, default panel, two TFA amplifiers, the disabled eMMC and PM8008J,
+and SCM policy. The resulting graph has 3754 nodes and 17366 properties.
 
-### Peripherals
+Raw DTB/DTBO are **not** partition images. Do not use Redwood's dtbo.img,
+replace a multi-entry table with this lone overlay, or flash the merged test
+blob. Integrating into a ROM requires verifying its own base/overlay table
+selection, metadata, compression, retained other entries and boot header.
 
-| Item | State | Notes |
-|---|---|---|
-| Display | Works | M20 panel, 1080x2400, up to 120 Hz |
-| GPU | Works | Adreno 642L |
-| Touch | Works | Goodix Berlin-D with double tap to wake |
-| Modem, mobile data | Works | Both SIMs, 5G |
-| Wi-Fi | Works | WCN6750, qcacld-3.0 |
-| Speaker | Works | AW88261 on the 4-slot TDM from the ACF profile, with V/I feedback |
-| Calls, earpiece, microphones | Works | |
-| Headphones | Works | 3.5 mm and USB-C, calls through USB audio offload |
-| Camera | Works | All four sensors probe, preview runs |
-| Bluetooth | Works | WCN6750, A2DP offload |
-| Fingerprint | Works | Goodix, enrolled prints kept |
-| Sensors | Works | 50 sensors |
-| Charging | Works | |
-| Vibration, IR | Works | AW8697, `lirc0` |
-| NFC | Off | The IN variant has no NFC controller |
+The compatible/source TSVs distinguish an explicit C match initializer from
+a mere string, from no literal occurrence. Equivalent macro-based matches,
+parent-owned subnodes, alternate compatible fallbacks and disabled build
+options exist. Only a final artifact/module check and hardware test can confirm
+an actual driver bind. Source coverage varies as other ported trees change.
 
-### Android
+## SCM policy (not an EDL guarantee)
 
-| Item | State | Notes |
-|---|---|---|
-| PixelOS 17.2 (QPR2) | Works | NetBpfLoad is given a 7.2 release until the ROM supports 7.3 |
+Default uses exactly the reference /firmware/scm qcom,dload-mode = <&tcsr
+0x13000>. The independent /soc/dload_mode node remains unchanged. No
+qcom_scm.download_mode argument is added. An optional one-line patch lives
+in patches/renoir/0001-optional-omit-scm-dload-property.patch; it is **not**
+applied and is not needed for the reference-matching build.
 
-## Fixed on 7.3
+On this *specific* platform 7.3 source, qcom_scm_find_dload_address tolerates a
+missing property. qcom_scm_set_download_mode uses secure IO with an address,
+else the SCM BOOT_SET_DLOAD_MODE service if available. The getter does not
+have an equivalent fallback. Independently the /soc/dload_mode driver, if
+built and bound, can invoke the setter at probe/panic/reboot depending on its
+settings (drivers/power/reset/qcom-dload-mode.c). Thus removing a DT tuple is
+not an EDL kill-switch. The optional branch was tested in an isolated temporary
+source copy; use DT_SCM_POLICY=omit for verification and --expect-scm omit for
+reference comparison in that copy only. The other entries are preserved;
+removing an early phandle reference can renumber generated phandles, so the
+comparison recompiles a separate reference with just that sole tuple omitted.
 
-| Symptom | Cause | Fix |
-|---|---|---|
-| Reboot with `boringssl-self-check-failed` | `gki_defconfig` sets `arm64.no32bit_el0` | Removed in `redwood.config` |
-| No display or touch | The shared GPIO scan claimed the panel reset line | Scan disabled for redwood |
-| Panic in `msm_drm` init | 7.3 requires bridge atomic state | Stock state helpers |
-| Oops in `av8l_fast_map_sg` after unlock | `bitmap_find_next_zero_area()` returns `size` when full on 7.x | Bounds checks changed to `>=` |
-| No SIM, modem watchdog | The QRTR HELLO moved to `af_qrtr.c` in 7.3 | 7.3 `af_qrtr.c` restored |
-| Reboot with `netd1shot-fail` | No netd program variant for 7.3 on QPR2 | 7.2 release reported to NetBpfLoad |
-| `su` returns permission denied | arm64 7.3 passes the first syscall argument in `orig_x0` | KernelSU fix from upstream |
-| Freeze while pushing RT tasks | CASS dereferenced a NULL `exec_ctx` | Fall back to `sched_ctx` |
-| Double tap to wake does nothing | No blank event on screen off: DPMS check read the new CRTC state | Read the old state |
-| Speaker crackles as the volume goes up | 7.x aw88261 replaced the profile's TDM slots with I2S defaults, cutting the V/I feedback, and dropped the profile volume | Keep the profile's format and volume |
-| Menu was the cpuidle governor | menu outranks teo when both are built | Build TEO only |
-| Calls hang on a USB-C headset | The ADSP routes call audio through the USB audio offload service, which was not built | Service built and adapted to 7.3 |
-| Oops in the USB audio endpoint after hanging up | The offload path freed the endpoint while the USB HAL still had the PCM open | Leave it to the HAL while it is open |
-| No earpiece audio on some calls | The amp start ran before the I2S clock was up and gave up | Start the amps from a worker that retries |
-| Deprecated workqueue warning at boot | 7.x deprecates `system_wq` and `system_unbound_wq` | Every built caller moved to the new queues |
+## Examples of hardware-specific 6.12 history retained
 
-## Testing safely
+* 2e52d021, 3ae77fb8: RPMh regulators under apps DRV; GENI engine hierarchy.
+* e9fdfa55, 6ab556e9: DDR/LLCC and shared EPSS L3 DCVS.
+* ecd7d13b, d86e196a: QCA6490 PCIe resources and CNSS power sequencing.
+* 2f7c5838, ab6f96be: WCD938x/TFA routes, stable codec I2C alias.
+* 24feada1, 8a4ee237: display/UFS IOMMU layout and early splash mapping.
+* 5909fdf7: disable unused PM8008J camera supply pair.
+* ffb05ce6: secondary xHCI interrupter for USB audio.
 
-Gatekeeper lives in the TEE, and both slots share it. On an empty /data,
-gatekeeperd finds no `/data/misc/gatekeeper/.coldboot` and wipes every
-enrolled user once setup completes or a credential is set. The other slot
-then rejects the correct PIN. Every test boot with a non-daily /data must
-create `.coldboot` or set `ro.gsid.image_running=1`, and must not finish
-setup or set a lock.
-
-Earlier notes: [README-6.12.md](README-6.12.md) and [STATUS.md](STATUS.md).
-
-Ported and maintained by Suvojeet Sengupta.
+These cases are why copying Redwood's M20 panels, storage PHY, audio codec
+or WCN6750 board wiring simply on the basis of the SoC family is incorrect.
